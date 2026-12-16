@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "A modular harness for executing, evaluating, and safely improving AI workflows."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = "MIT"
 authors = [{ name = "Project contributors" }]
 dependencies = []
 
