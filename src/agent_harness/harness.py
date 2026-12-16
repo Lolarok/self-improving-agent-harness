@@ -1,0 +1,40 @@
+"""Minimal execution loop for the agent harness."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from .models import Task, TaskResult
+from .workflows import WorkflowRegistry
+
+
+def _timestamp() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class AgentHarness:
+    """Runs tasks through registered workflows and records their outcomes."""
+
+    def __init__(self, workflows: WorkflowRegistry | None = None) -> None:
+        self.workflows = workflows or WorkflowRegistry()
+
+    def run(self, task: Task) -> TaskResult:
+        started_at = _timestamp()
+        try:
+            workflow = self.workflows.get(task.workflow)
+            output = workflow(task.input)
+            return TaskResult(
+                task_id=task.task_id,
+                status="succeeded",
+                output=output,
+                started_at=started_at,
+                finished_at=_timestamp(),
+            )
+        except Exception as exc:
+            return TaskResult(
+                task_id=task.task_id,
+                status="failed",
+                error=f"{type(exc).__name__}: {exc}",
+                started_at=started_at,
+                finished_at=_timestamp(),
+            )
