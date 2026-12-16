@@ -1,0 +1,159 @@
+"""SQLite persistence for task history and reusable observations."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+from .models import Task, TaskResult
+
+
+class SQLiteStore:
+    """Small local store; creates its schema automatically on first use."""
+
+    def __init__(self, database_path: str | Path = "data/harness.sqlite3") -> None:
+        self.database_path = Path(database_path)
+        self.database_path.parent.mkdir(parents=True, exist_ok=True)
+        self._initialize()
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(self.database_path)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    def _initialize(self) -> None:
+        with self._connect() as connection:
+            connection.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS executions (
+                    task_id TEXT PRIMARY KEY,
+                    description TEXT NOT NULL,
+                    workflow TEXT NOT NULL,
+                    input_json TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    output_json TEXT,
+                    error TEXT,
+                    started_at TEXT NOT NULL,
+                    finished_at TEXT NOT NULL,
+                    metadata_json TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_executions_finished_at
+                ON executions(finished_at);
+
+                CREATE TABLE IF NOT EXISTS observations (
+                    observation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    category TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    source_task_id TEXT,
+                    confidence REAL NOT NULL DEFAULT 0.5,
+                    created_at TEXT NOT NULL,
+                    metadata_json TEXT NOT NULL,
+                    FOREIGN KEY(source_task_id) REFERENCES executions(task_id)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_observations_category
+                ON observations(category);
+                """
+            )
+
+    def save_execution(self, task: Task, result: TaskResult) -> None:
+        """Persist a task and its outcome. Re-saving a task updates its record."""
+        with self._connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO executions (
+                    task_id, description, workflow, input_json, status,
+                    output_json, error, started_at, finished_at, metadata_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(task_id) DO UPDATE SET
+                    description=excluded.description,
+                    workflow=excluded.workflow,
+                    input_json=excluded.input_json,
+                    status=excluded.status,
+                    output_json=excluded.output_json,
+                    error=excluded.error,
+                    started_at=excluded.started_at,
+                    finished_at=excluded.finished_at,
+                    metadata_json=excluded.metadata_json
+                """,
+                (
+                    task.task_id,
+                    task.description,
+                    task.workflow,
+                    json.dumps(task.input, ensure_ascii=False, default=str),
+                    result.status,
+                    json.dumps(result.output, ensure_ascii=False, default=str),
+                    result.error,
+                    result.started_at,
+                    result.finished_at,
+                    json.dumps(result.metadata, ensure_ascii=False, default=str),
+                ),
+            )
+
+    def list_executions(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        """Return most recent executions first."""
+        if limit < 1:
+            raise ValueError("limit must be at least 1")
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM executions ORDER BY finished_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def save_observation(
+        self,
+        *,
+        category: str,
+        content: str,
+        created_at: str,
+        source_task_id: str | None = None,
+        confidence: float = 0.5,
+        metadata: dict[str, Any] | None = None,
+    ) -> int:
+        """Store a candidate lesson. Saving does not imply the lesson is trusted."""
+        if not category.strip():
+            raise ValueError("Observation category cannot be empty.")
+        if not content.strip():
+            raise ValueError("Observation content cannot be empty.")
+        if not 0.0 <= confidence <= 1.0:
+            raise ValueError("confidence must be between 0 and 1")
+
+        with self._connect() as connection:
+            cursor = connection.execute(
+                """
+                INSERT INTO observations (
+                    category, content, source_task_id, confidence, created_at, metadata_json
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    category.strip(),
+                    content.strip(),
+                    source_task_id,
+                    confidence,
+                    created_at,
+                    json.dumps(metadata or {}, ensure_ascii=False, default=str),
+                ),
+            )
+            return int(cursor.lastrowid)
+
+    def list_observations(
+        self, *, category: str | None = None, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        """Return stored observations, optionally filtered by category."""
+        if limit < 1:
+            raise ValueError("limit must be at least 1")
+        query = "SELECT * FROM observations"
+        parameters: list[Any] = []
+        if category is not None:
+            query += " WHERE category = ?"
+            parameters.append(category)
+        query += " ORDER BY observation_id DESC LIMIT ?"
+        parameters.append(limit)
+
+        with self._connect() as connection:
+            rows = connection.execute(query, parameters).fetchall()
+        return [dict(row) for row in rows]
