@@ -69,6 +69,6 @@ print(result.status, result.output)
 
 ## Current status
 
-The repository now includes a provider-independent task runner, workflow registry, SQLite execution history, a versioned method library, and deterministic evaluation primitives. GitHub Actions is configured to run the test suite and lint checks on pushes and pull requests.
+The repository now includes a provider-independent task runner, workflow registry, SQLite execution history and candidate observations, a versioned method library, and deterministic evaluation primitives. GitHub Actions is configured to run the test suite and lint checks on pushes and pull requests.
 
 This is an early foundation, not yet a production-ready autonomous agent. Model providers, external tools, persistent task execution, and the dashboard will be introduced in later milestones with tests around each capability.
