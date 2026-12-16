@@ -25,7 +25,7 @@ The project is being built in deliberate stages. The first milestone establishes
 ## Development roadmap
 
 - [x] Milestone 0: repository foundation and project rules
-- [ ] Milestone 1: task and workflow execution core
+- [x] Milestone 1: task and workflow execution core
 - [ ] Milestone 2: reusable method library and persistence
 - [ ] Milestone 3: evaluation and regression testing
 - [ ] Milestone 4: controlled improvement proposals and promotion policy
@@ -47,6 +47,25 @@ pytest
 ```
 
 Copy `.env.example` to `.env` when local configuration is needed. Never commit API keys, access tokens, or other secrets.
+
+## Minimal execution example
+
+```python
+from agent_harness.harness import AgentHarness
+from agent_harness.models import Task
+from agent_harness.workflows import WorkflowRegistry
+
+workflows = WorkflowRegistry()
+workflows.register("echo", lambda payload: {"message": payload["message"]})
+
+harness = AgentHarness(workflows)
+result = harness.run(Task(
+    description="Return a message",
+    workflow="echo",
+    input={"message": "Hello"},
+))
+print(result.status, result.output)
+```
 
 ## Current status
 
