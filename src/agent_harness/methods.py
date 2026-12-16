@@ -26,7 +26,7 @@ class MethodLibrary:
         """Save a method. Existing names are versioned rather than overwritten."""
         slug = self._slug(name)
         versions = sorted(self.directory.glob(f"{slug}.v*.json"))
-        version = len(versions) + 1
+        version = max((int(path.stem.rsplit('.v', 1)[1]) for path in versions), default=0) + 1
         path = self.directory / f"{slug}.v{version}.json"
         payload = {
             "name": name,
