@@ -29,12 +29,14 @@ def test_method_names_must_be_valid(tmp_path):
         raise AssertionError("Expected invalid method name to fail.")
 
 
-def test_version_number_does_not_depend_on_file_count(tmp_path):
+def test_version_number_uses_highest_existing_version(tmp_path):
     library = MethodLibrary(tmp_path / "methods")
     first = library.save("Reliable process", "Version one.")
+    second = library.save("Reliable process", "Version two.")
     first.unlink()
 
     next_version = library.save("Reliable process", "Next saved version.")
     payload = json.loads(next_version.read_text(encoding="utf-8"))
 
-    assert payload["version"] == 2
+    assert second.exists()
+    assert payload["version"] == 3
