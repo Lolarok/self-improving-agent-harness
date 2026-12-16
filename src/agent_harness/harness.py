@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from .models import Task, TaskResult
 from .storage import SQLiteStore
@@ -10,7 +10,7 @@ from .workflows import WorkflowRegistry
 
 
 def _timestamp() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class AgentHarness:
@@ -36,7 +36,7 @@ class AgentHarness:
                 started_at=started_at,
                 finished_at=_timestamp(),
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - task failures must be recorded.
             result = TaskResult(
                 task_id=task.task_id,
                 status="failed",
