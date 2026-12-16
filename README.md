@@ -26,7 +26,7 @@ The project is being built in deliberate stages. The first milestone establishes
 
 - [x] Milestone 0: repository foundation and project rules
 - [x] Milestone 1: task and workflow execution core
-- [ ] Milestone 2: reusable method library and persistence
+- [x] Milestone 2: reusable method library and persistence
 - [ ] Milestone 3: evaluation and regression testing
 - [ ] Milestone 4: controlled improvement proposals and promotion policy
 - [ ] Milestone 5: model/tool integrations, observability, and dashboard
@@ -68,5 +68,7 @@ print(result.status, result.output)
 ```
 
 ## Current status
+
+The repository now includes a provider-independent task runner, workflow registry, SQLite execution history, a versioned method library, and deterministic evaluation primitives. GitHub Actions is configured to run the test suite and lint checks on pushes and pull requests.
 
 This is an early foundation, not yet a production-ready autonomous agent. Model providers, external tools, persistent task execution, and the dashboard will be introduced in later milestones with tests around each capability.
