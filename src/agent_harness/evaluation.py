@@ -19,7 +19,7 @@ class EvaluationEngine:
         try:
             output = workflow(case.input)
             rendered = str(output)
-        except Exception as exc:  # Evaluation must record failures, not hide them.
+        except Exception as exc:  # noqa: BLE001 - record workflow failures as evaluation results.
             return EvalResult(
                 case_id=case.case_id,
                 case_name=case.name,
