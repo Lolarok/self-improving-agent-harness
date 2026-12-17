@@ -145,7 +145,9 @@ class EvaluationEngine:
         )
 
     @staticmethod
-    def pass_rate(results: Iterable[EvalResult]) -> float:
+    def pass_rate(results: Iterable[EvalResult] | EvaluationReport) -> float:
+        if isinstance(results, EvaluationReport):
+            return results.pass_rate
         results = list(results)
         if not results:
             return 0.0
