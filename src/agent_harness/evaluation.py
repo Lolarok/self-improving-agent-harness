@@ -1,15 +1,66 @@
-"""Simple deterministic evaluation primitives; model-based judging comes later."""
+"""Deterministic evaluation and regression-gate primitives."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from .models import EvalCase, EvalResult
 
 
+@dataclass(slots=True)
+class EvaluationReport:
+    """Aggregate result for one named, versioned evaluation suite."""
+
+    suite_name: str
+    suite_version: str
+    results: list[EvalResult]
+
+    @property
+    def total(self) -> int:
+        return len(self.results)
+
+    @property
+    def passed(self) -> int:
+        return sum(result.passed for result in self.results)
+
+    @property
+    def failed(self) -> int:
+        return self.total - self.passed
+
+    @property
+    def pass_rate(self) -> float:
+        return self.passed / self.total if self.total else 0.0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "suite_name": self.suite_name,
+            "suite_version": self.suite_version,
+            "total": self.total,
+            "passed": self.passed,
+            "failed": self.failed,
+            "pass_rate": self.pass_rate,
+            "results": [asdict(result) for result in self.results],
+        }
+
+
+@dataclass(slots=True)
+class RegressionReport:
+    """Decision from comparing candidate results with a fixed baseline."""
+
+    approved: bool
+    baseline_pass_rate: float
+    candidate_pass_rate: float
+    regressions: list[str]
+    minimum_pass_rate: float
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
 class EvaluationEngine:
-    """Runs evaluation cases against a supplied workflow function."""
+    """Runs evaluation cases and blocks candidates that regress on baseline cases."""
 
     def run_case(
         self,
@@ -48,8 +99,50 @@ class EvaluationEngine:
         self,
         cases: Iterable[EvalCase],
         workflow: Callable[[dict[str, Any]], Any],
-    ) -> list[EvalResult]:
-        return [self.run_case(case, workflow) for case in cases]
+        *,
+        suite_name: str = "default",
+        suite_version: str = "1",
+    ) -> EvaluationReport:
+        """Run a suite. Case IDs must be unique within the suite."""
+        case_list = list(cases)
+        ids = [case.case_id for case in case_list]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Evaluation case IDs must be unique within a suite.")
+        return EvaluationReport(
+            suite_name=suite_name,
+            suite_version=suite_version,
+            results=[self.run_case(case, workflow) for case in case_list],
+        )
+
+    def compare_to_baseline(
+        self,
+        baseline: EvaluationReport,
+        candidate: EvaluationReport,
+        *,
+        minimum_pass_rate: float = 1.0,
+    ) -> RegressionReport:
+        """Reject regressions on baseline cases, even if aggregate score improves."""
+        if not 0.0 <= minimum_pass_rate <= 1.0:
+            raise ValueError("minimum_pass_rate must be between 0 and 1.")
+        baseline_results = {item.case_id: item for item in baseline.results}
+        candidate_results = {item.case_id: item for item in candidate.results}
+        if baseline_results.keys() != candidate_results.keys():
+            raise ValueError("Baseline and candidate must contain exactly the same case IDs.")
+
+        regressions = [
+            baseline_results[case_id].case_name
+            for case_id in baseline_results
+            if baseline_results[case_id].passed and not candidate_results[case_id].passed
+        ]
+        candidate_rate = candidate.pass_rate
+        approved = not regressions and candidate_rate >= minimum_pass_rate
+        return RegressionReport(
+            approved=approved,
+            baseline_pass_rate=baseline.pass_rate,
+            candidate_pass_rate=candidate_rate,
+            regressions=regressions,
+            minimum_pass_rate=minimum_pass_rate,
+        )
 
     @staticmethod
     def pass_rate(results: Iterable[EvalResult]) -> float:
