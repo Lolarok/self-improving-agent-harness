@@ -72,6 +72,28 @@ class SQLiteStore:
 
                 CREATE INDEX IF NOT EXISTS idx_evaluation_runs_created_at
                 ON evaluation_runs(created_at);
+
+                CREATE TABLE IF NOT EXISTS improvement_proposals (
+                    proposal_id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    risk TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    proposal_json TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_improvement_proposals_status
+                ON improvement_proposals(status);
+
+                CREATE TABLE IF NOT EXISTS proposal_events (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    proposal_id TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY(proposal_id) REFERENCES improvement_proposals(proposal_id)
+                );
                 """
             )
 
@@ -152,6 +174,94 @@ class SQLiteStore:
             rows = connection.execute(
                 "SELECT * FROM evaluation_runs ORDER BY run_id DESC LIMIT ?",
                 (limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def save_improvement_proposal(self, proposal: Any) -> None:
+        """Persist a proposal without treating it as approved or executable."""
+        payload = proposal.to_dict()
+        if payload["status"] not in {
+            "proposed", "awaiting_human_approval", "approved", "rejected"
+        }:
+            raise ValueError("Invalid proposal status.")
+        with self._connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO improvement_proposals (
+                    proposal_id, title, status, risk, created_at, updated_at, proposal_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(proposal_id) DO UPDATE SET
+                    title=excluded.title,
+                    status=excluded.status,
+                    risk=excluded.risk,
+                    updated_at=excluded.updated_at,
+                    proposal_json=excluded.proposal_json
+                """,
+                (
+                    payload["proposal_id"], payload["title"], payload["status"],
+                    payload["risk"], payload["created_at"], payload["created_at"],
+                    json.dumps(payload, ensure_ascii=False, default=str),
+                ),
+            )
+
+    def record_proposal_decision(
+        self, proposal: Any, *, reason: str, created_at: str
+    ) -> None:
+        """Persist a decision and append an immutable audit event."""
+        if proposal.status not in {"awaiting_human_approval", "approved", "rejected"}:
+            raise ValueError("Proposal must have a promotion decision before recording it.")
+        payload = proposal.to_dict()
+        with self._connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO improvement_proposals (
+                    proposal_id, title, status, risk, created_at, updated_at, proposal_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(proposal_id) DO UPDATE SET
+                    status=excluded.status,
+                    updated_at=excluded.updated_at,
+                    proposal_json=excluded.proposal_json
+                """,
+                (
+                    payload["proposal_id"], payload["title"], payload["status"],
+                    payload["risk"], payload["created_at"], created_at,
+                    json.dumps(payload, ensure_ascii=False, default=str),
+                ),
+            )
+            connection.execute(
+                """
+                INSERT INTO proposal_events (proposal_id, status, reason, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (payload["proposal_id"], payload["status"], reason, created_at),
+            )
+
+    def list_improvement_proposals(
+        self, *, status: str | None = None, limit: int = 50
+    ) -> list[dict[str, Any]]:
+        """Return persisted proposals, optionally filtered by their current status."""
+        if limit < 1:
+            raise ValueError("limit must be at least 1")
+        query = "SELECT * FROM improvement_proposals"
+        parameters: list[Any] = []
+        if status is not None:
+            query += " WHERE status = ?"
+            parameters.append(status)
+        query += " ORDER BY updated_at DESC LIMIT ?"
+        parameters.append(limit)
+        with self._connect() as connection:
+            rows = connection.execute(query, parameters).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_proposal_events(self, proposal_id: str) -> list[dict[str, Any]]:
+        """Return the append-only decision history for one proposal."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT * FROM proposal_events
+                WHERE proposal_id = ? ORDER BY event_id ASC
+                """,
+                (proposal_id,),
             ).fetchall()
         return [dict(row) for row in rows]
 
