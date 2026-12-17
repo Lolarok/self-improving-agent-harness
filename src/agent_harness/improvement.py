@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Any
+from typing import Any, ClassVar
 from uuid import uuid4
 
 from .evaluation import RegressionReport
@@ -41,7 +41,7 @@ class PromotionDecision:
 class ImprovementEngine:
     """Creates reviewable suggestions and never promotes without human approval."""
 
-    ALLOWED_RISKS = {"low", "medium", "high"}
+    ALLOWED_RISKS: ClassVar[set[str]] = {"low", "medium", "high"}
 
     def create_proposal(
         self,
