@@ -2,7 +2,7 @@
 
 A modular, general-purpose framework for running AI workflows, evaluating their outcomes, and improving the methods used to complete them.
 
-The project is being built in deliberate stages. The first milestone establishes a reliable foundation before adding model integrations, autonomous agents, or a dashboard.
+The project is being built in deliberate stages. The first milestones establish a reliable execution and evaluation foundation before adding model integrations, autonomous agents, or a dashboard.
 
 ## Core principles
 
@@ -17,7 +17,7 @@ The project is being built in deliberate stages. The first milestone establishes
 
 1. **Execution layer** — accepts a task, selects a workflow, coordinates steps, and checks completion.
 2. **Method library** — stores reusable, versioned procedures learned from successful work.
-3. **Evaluation engine** — runs fixed regression cases and fresh evaluation cases.
+3. **Evaluation engine** — runs fixed regression cases, reports case-level outcomes, and compares candidate workflows against a baseline.
 4. **Improvement engine** — analyzes outcomes and proposes changes; it cannot silently rewrite evaluation criteria or promote untested changes.
 5. **Observability layer** — records task outcomes, evaluation history, method versions, and estimated costs.
 6. **Interfaces** — a simple API and, later, an optional dashboard.
@@ -27,7 +27,7 @@ The project is being built in deliberate stages. The first milestone establishes
 - [x] Milestone 0: repository foundation and project rules
 - [x] Milestone 1: task and workflow execution core
 - [x] Milestone 2: reusable method library and persistence
-- [ ] Milestone 3: evaluation and regression testing
+- [ ] Milestone 3: evaluation and regression testing (core implemented; hardening in progress)
 - [ ] Milestone 4: controlled improvement proposals and promotion policy
 - [ ] Milestone 5: model/tool integrations, observability, and dashboard
 
@@ -40,7 +40,7 @@ python -m venv .venv
 # macOS/Linux
 source .venv/bin/activate
 # Windows PowerShell
-# .venv\Scripts\Activate.ps1
+# .venv\\Scripts\\Activate.ps1
 
 python -m pip install -e ".[dev]"
 pytest
@@ -67,8 +67,31 @@ result = harness.run(Task(
 print(result.status, result.output)
 ```
 
+## Evaluation example
+
+```python
+from agent_harness.evaluation import EvaluationEngine
+from agent_harness.models import EvalCase
+
+cases = [
+    EvalCase(
+        name="response includes requested value",
+        input={"value": "hello"},
+        expected_contains="hello",
+        case_id="core-001",
+    ),
+]
+engine = EvaluationEngine()
+baseline = engine.run_suite(cases, lambda data: data["value"], suite_name="core", suite_version="1")
+candidate = engine.run_suite(cases, lambda data: data["value"], suite_name="core", suite_version="2")
+decision = engine.compare_to_baseline(baseline, candidate, minimum_pass_rate=1.0)
+print(decision.approved, decision.candidate_pass_rate)
+```
+
+The regression gate requires identical case IDs, rejects any previously passing case that fails, and enforces a configurable minimum candidate pass rate. Evaluation reports can be stored in SQLite with case-level details. Baseline case definitions should be kept under version control; changing or deleting them must be treated as an explicit review, not an automatic learning action.
+
 ## Current status
 
-The repository now includes a provider-independent task runner, workflow registry, SQLite execution history and candidate observations, a versioned method library, and deterministic evaluation primitives. GitHub Actions is configured to run the test suite and lint checks on pushes and pull requests.
+The repository includes a provider-independent task runner, workflow registry, SQLite execution history and candidate observations, a versioned method library, deterministic evaluation suites, a baseline regression gate, and persisted evaluation reports. GitHub Actions runs the test suite and lint checks on pushes and pull requests.
 
 This is an early foundation, not yet a production-ready autonomous agent. Model providers, external tools, persistent task execution, and the dashboard will be introduced in later milestones with tests around each capability.
