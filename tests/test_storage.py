@@ -68,3 +68,53 @@ def test_limit_must_be_positive(tmp_path):
     store = SQLiteStore(tmp_path / "history.sqlite3")
     with pytest.raises(ValueError):
         store.list_executions(limit=0)
+
+from agent_harness.improvement import ImprovementEngine
+
+
+
+def test_improvement_proposal_and_decision_history_are_persisted(tmp_path):
+    from agent_harness.evaluation import RegressionReport
+
+    store = SQLiteStore(tmp_path / "history.sqlite3")
+    proposal = ImprovementEngine().create_proposal(
+        title="Add validation",
+        rationale="A task failed on missing input.",
+        proposed_change="Validate required fields.",
+        evidence=["task-1"],
+        risk="low",
+    )
+    store.save_improvement_proposal(proposal)
+
+    pending = store.list_improvement_proposals(status="proposed")
+    assert len(pending) == 1
+    assert pending[0]["proposal_id"] == proposal.proposal_id
+
+    gate = RegressionReport(
+        approved=True,
+        baseline_pass_rate=1.0,
+        candidate_pass_rate=1.0,
+        regressions=[],
+        minimum_pass_rate=1.0,
+    )
+    decision = ImprovementEngine().decide_promotion(proposal, gate)
+    store.record_proposal_decision(
+        proposal, reason=decision.reason, created_at=utc_now()
+    )
+
+    events = store.list_proposal_events(proposal.proposal_id)
+    assert len(events) == 1
+    assert events[0]["status"] == "awaiting_human_approval"
+    assert store.list_improvement_proposals()[0]["status"] == "awaiting_human_approval"
+
+
+def test_proposal_store_rejects_invalid_status(tmp_path):
+    store = SQLiteStore(tmp_path / "history.sqlite3")
+    proposal = ImprovementEngine().create_proposal(
+        title="Add validation",
+        rationale="Reason",
+        proposed_change="Change",
+    )
+    proposal.status = "deployed"
+    with pytest.raises(ValueError, match="status"):
+        store.save_improvement_proposal(proposal)
