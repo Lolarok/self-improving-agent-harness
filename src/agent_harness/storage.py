@@ -1,4 +1,4 @@
-"""SQLite persistence for task history and reusable observations."""
+"""SQLite persistence for task history, evaluations, and candidate observations."""
 
 from __future__ import annotations
 
@@ -57,6 +57,21 @@ class SQLiteStore:
 
                 CREATE INDEX IF NOT EXISTS idx_observations_category
                 ON observations(category);
+
+                CREATE TABLE IF NOT EXISTS evaluation_runs (
+                    run_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    suite_name TEXT NOT NULL,
+                    suite_version TEXT NOT NULL,
+                    total INTEGER NOT NULL,
+                    passed INTEGER NOT NULL,
+                    failed INTEGER NOT NULL,
+                    pass_rate REAL NOT NULL,
+                    created_at TEXT NOT NULL,
+                    report_json TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_evaluation_runs_created_at
+                ON evaluation_runs(created_at);
                 """
             )
 
@@ -101,6 +116,41 @@ class SQLiteStore:
         with self._connect() as connection:
             rows = connection.execute(
                 "SELECT * FROM executions ORDER BY finished_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def save_evaluation_report(self, report: Any, *, created_at: str) -> int:
+        """Persist an aggregate evaluation report and its individual case results."""
+        payload = report.to_dict()
+        with self._connect() as connection:
+            cursor = connection.execute(
+                """
+                INSERT INTO evaluation_runs (
+                    suite_name, suite_version, total, passed, failed,
+                    pass_rate, created_at, report_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    payload["suite_name"],
+                    payload["suite_version"],
+                    payload["total"],
+                    payload["passed"],
+                    payload["failed"],
+                    payload["pass_rate"],
+                    created_at,
+                    json.dumps(payload, ensure_ascii=False, default=str),
+                ),
+            )
+            return int(cursor.lastrowid)
+
+    def list_evaluation_runs(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        """Return recent evaluation runs, including their full case-level report."""
+        if limit < 1:
+            raise ValueError("limit must be at least 1")
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM evaluation_runs ORDER BY run_id DESC LIMIT ?",
                 (limit,),
             ).fetchall()
         return [dict(row) for row in rows]
