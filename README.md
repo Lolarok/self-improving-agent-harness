@@ -92,6 +92,6 @@ The regression gate requires identical case IDs, rejects any previously passing 
 
 ## Current status
 
-The repository includes a provider-independent task runner, workflow registry, SQLite execution history and candidate observations, a versioned method library, deterministic evaluation suites, a baseline regression gate, persisted evaluation reports, and a controlled improvement-proposal gate. Proposals remain suggestions until regression checks pass and a human explicitly approves them. GitHub Actions runs the test suite and lint checks on pushes and pull requests.
+The repository includes a provider-independent task runner, workflow registry, SQLite execution history and candidate observations, a versioned method library, deterministic evaluation suites, a baseline regression gate, persisted evaluation reports, and persisted improvement proposals with an append-only decision history. Proposals remain suggestions until regression checks pass and a human explicitly approves them. GitHub Actions runs the test suite and lint checks on pushes and pull requests.
 
 This is an early foundation, not yet a production-ready autonomous agent. Model providers, external tools, persistent task execution, and the dashboard will be introduced in later milestones with tests around each capability.
