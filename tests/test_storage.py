@@ -115,3 +115,37 @@ def test_proposal_store_rejects_invalid_status(tmp_path):
     proposal.status = "deployed"
     with pytest.raises(ValueError, match="status"):
         store.save_improvement_proposal(proposal)
+
+
+
+def test_proposal_decisions_enforce_state_transitions_and_are_audited(tmp_path):
+    from agent_harness.evaluation import RegressionReport
+
+    store = SQLiteStore(tmp_path / "history.sqlite3")
+    engine = ImprovementEngine()
+    proposal = engine.create_proposal(
+        title="Guard transitions",
+        rationale="Keep approval auditable.",
+        proposed_change="Enforce legal state changes.",
+    )
+    store.save_improvement_proposal(proposal)
+    gate = RegressionReport(
+        approved=True,
+        baseline_pass_rate=1.0,
+        candidate_pass_rate=1.0,
+        regressions=[],
+        minimum_pass_rate=1.0,
+    )
+
+    pending = engine.decide_promotion(proposal, gate)
+    store.record_proposal_decision(proposal, reason=pending.reason, created_at=utc_now())
+    approved = engine.decide_promotion(proposal, gate, human_approved=True)
+    store.record_proposal_decision(proposal, reason=approved.reason, created_at=utc_now())
+
+    assert [event["status"] for event in store.list_proposal_events(proposal.proposal_id)] == [
+        "awaiting_human_approval", "approved"
+    ]
+    with pytest.raises(ValueError, match="Invalid proposal status transition"):
+        store.record_proposal_decision(
+            proposal, reason="Attempt to replay approval", created_at=utc_now()
+        )
