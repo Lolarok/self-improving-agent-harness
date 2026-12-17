@@ -1,5 +1,7 @@
 import pytest
 
+from agent_harness.evaluation import RegressionReport
+from agent_harness.improvement import ImprovementEngine
 from agent_harness.models import Task, TaskResult, utc_now
 from agent_harness.storage import SQLiteStore
 
@@ -69,13 +71,8 @@ def test_limit_must_be_positive(tmp_path):
     with pytest.raises(ValueError):
         store.list_executions(limit=0)
 
-from agent_harness.improvement import ImprovementEngine
-
-
 
 def test_improvement_proposal_and_decision_history_are_persisted(tmp_path):
-    from agent_harness.evaluation import RegressionReport
-
     store = SQLiteStore(tmp_path / "history.sqlite3")
     proposal = ImprovementEngine().create_proposal(
         title="Add validation",
