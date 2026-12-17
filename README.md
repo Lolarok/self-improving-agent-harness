@@ -28,7 +28,7 @@ The project is being built in deliberate stages. The first milestones establish 
 - [x] Milestone 1: task and workflow execution core
 - [x] Milestone 2: reusable method library and persistence
 - [ ] Milestone 3: evaluation and regression testing (core implemented; hardening in progress)
-- [ ] Milestone 4: controlled improvement proposals and promotion policy
+- [x] Milestone 4 foundation: reviewable improvement proposals and human-controlled promotion gate (automation and persistence still to come)
 - [ ] Milestone 5: model/tool integrations, observability, and dashboard
 
 ## Getting started
@@ -92,6 +92,6 @@ The regression gate requires identical case IDs, rejects any previously passing 
 
 ## Current status
 
-The repository includes a provider-independent task runner, workflow registry, SQLite execution history and candidate observations, a versioned method library, deterministic evaluation suites, a baseline regression gate, and persisted evaluation reports. GitHub Actions runs the test suite and lint checks on pushes and pull requests.
+The repository includes a provider-independent task runner, workflow registry, SQLite execution history and candidate observations, a versioned method library, deterministic evaluation suites, a baseline regression gate, persisted evaluation reports, and a controlled improvement-proposal gate. Proposals remain suggestions until regression checks pass and a human explicitly approves them. GitHub Actions runs the test suite and lint checks on pushes and pull requests.
 
 This is an early foundation, not yet a production-ready autonomous agent. Model providers, external tools, persistent task execution, and the dashboard will be introduced in later milestones with tests around each capability.
