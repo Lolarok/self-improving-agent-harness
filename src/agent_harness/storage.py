@@ -178,24 +178,16 @@ class SQLiteStore:
         return [dict(row) for row in rows]
 
     def save_improvement_proposal(self, proposal: Any) -> None:
-        """Persist a proposal without treating it as approved or executable."""
+        """Create a proposal once; subsequent changes must go through the decision log."""
         payload = proposal.to_dict()
-        if payload["status"] not in {
-            "proposed", "awaiting_human_approval", "approved", "rejected"
-        }:
-            raise ValueError("Invalid proposal status.")
+        if payload["status"] != "proposed":
+            raise ValueError("A new proposal must have proposed status.")
         with self._connect() as connection:
             connection.execute(
                 """
                 INSERT INTO improvement_proposals (
                     proposal_id, title, status, risk, created_at, updated_at, proposal_json
                 ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(proposal_id) DO UPDATE SET
-                    title=excluded.title,
-                    status=excluded.status,
-                    risk=excluded.risk,
-                    updated_at=excluded.updated_at,
-                    proposal_json=excluded.proposal_json
                 """,
                 (
                     payload["proposal_id"], payload["title"], payload["status"],
@@ -207,25 +199,34 @@ class SQLiteStore:
     def record_proposal_decision(
         self, proposal: Any, *, reason: str, created_at: str
     ) -> None:
-        """Persist a decision and append an immutable audit event."""
-        if proposal.status not in {"awaiting_human_approval", "approved", "rejected"}:
-            raise ValueError("Proposal must have a promotion decision before recording it.")
+        """Persist a valid state transition and append an immutable audit event."""
         payload = proposal.to_dict()
+        transitions = {
+            "proposed": {"awaiting_human_approval", "rejected"},
+            "awaiting_human_approval": {"approved", "rejected"},
+        }
         with self._connect() as connection:
+            row = connection.execute(
+                "SELECT status FROM improvement_proposals WHERE proposal_id = ?",
+                (payload["proposal_id"],),
+            ).fetchone()
+            if row is None:
+                raise ValueError("Proposal must be saved before recording a decision.")
+            current_status = row["status"]
+            if payload["status"] not in transitions.get(current_status, set()):
+                raise ValueError(
+                    f"Invalid proposal status transition: {current_status} -> {payload['status']}."
+                )
             connection.execute(
                 """
-                INSERT INTO improvement_proposals (
-                    proposal_id, title, status, risk, created_at, updated_at, proposal_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(proposal_id) DO UPDATE SET
-                    status=excluded.status,
-                    updated_at=excluded.updated_at,
-                    proposal_json=excluded.proposal_json
+                UPDATE improvement_proposals
+                SET status = ?, updated_at = ?, proposal_json = ?
+                WHERE proposal_id = ?
                 """,
                 (
-                    payload["proposal_id"], payload["title"], payload["status"],
-                    payload["risk"], payload["created_at"], created_at,
+                    payload["status"], created_at,
                     json.dumps(payload, ensure_ascii=False, default=str),
+                    payload["proposal_id"],
                 ),
             )
             connection.execute(
