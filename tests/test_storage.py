@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 
 from agent_harness.evaluation import RegressionReport
@@ -148,4 +150,16 @@ def test_proposal_decisions_enforce_state_transitions_and_are_audited(tmp_path):
     with pytest.raises(ValueError, match="Invalid proposal status transition"):
         store.record_proposal_decision(
             proposal, reason="Attempt to replay approval", created_at=utc_now()
+        )
+
+
+def test_observation_foreign_key_rejects_unknown_source_task(tmp_path):
+    store = SQLiteStore(tmp_path / "history.sqlite3")
+
+    with pytest.raises(sqlite3.IntegrityError):
+        store.save_observation(
+            category="lesson",
+            content="This must reference a real execution.",
+            created_at=utc_now(),
+            source_task_id="missing-task",
         )
