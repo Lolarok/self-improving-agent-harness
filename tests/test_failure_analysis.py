@@ -35,6 +35,8 @@ def test_failure_analysis_creates_persisted_proposals_for_repeated_patterns(tmp_
     assert len(proposals) == 1
     assert proposals[0].status == "proposed"
     assert proposals[0].evidence == ["one", "two"]
+    assert FailureAnalyzer().propose_from_history(store) == []
+    assert len(store.list_improvement_proposals()) == 1
     stored = store.list_improvement_proposals()
     assert len(stored) == 1
     assert stored[0]["status"] == "proposed"
