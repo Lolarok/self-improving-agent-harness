@@ -22,6 +22,7 @@ class SQLiteStore:
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.database_path)
         connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
         return connection
 
     def _initialize(self) -> None:
@@ -195,6 +196,15 @@ class SQLiteStore:
                     json.dumps(payload, ensure_ascii=False, default=str),
                 ),
             )
+
+    def has_improvement_proposal(self, title: str) -> bool:
+        """Return whether a proposal with this exact title already exists."""
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT 1 FROM improvement_proposals WHERE title = ? LIMIT 1",
+                (title,),
+            ).fetchone()
+        return row is not None
 
     def record_proposal_decision(
         self, proposal: Any, *, reason: str, created_at: str
