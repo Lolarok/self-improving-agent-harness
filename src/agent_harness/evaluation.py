@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+import hashlib
+import json
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -60,6 +62,20 @@ class RegressionReport:
 
 
 class EvaluationEngine:
+    @staticmethod
+    def _case_fingerprint(case: EvalCase) -> str:
+        """Hash the immutable evaluation definition, not its execution result."""
+        definition = {
+            "name": case.name,
+            "input": case.input,
+            "expected_contains": case.expected_contains,
+            "tags": case.tags,
+        }
+        canonical = json.dumps(
+            definition, sort_keys=True, separators=(",", ":"), default=str
+        )
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
     """Runs evaluation cases and blocks candidates that regress on baseline cases."""
 
     def run_case(
@@ -67,6 +83,7 @@ class EvaluationEngine:
         case: EvalCase,
         workflow: Callable[[dict[str, Any]], Any],
     ) -> EvalResult:
+        fingerprint = self._case_fingerprint(case)
         try:
             output = workflow(case.input)
             rendered = str(output)
@@ -76,6 +93,7 @@ class EvaluationEngine:
                 case_name=case.name,
                 passed=False,
                 reason=f"Workflow raised {type(exc).__name__}: {exc}",
+                case_fingerprint=fingerprint,
             )
 
         if case.expected_contains is not None and case.expected_contains not in rendered:
@@ -85,6 +103,8 @@ class EvaluationEngine:
                 passed=False,
                 reason=f"Expected output to contain: {case.expected_contains!r}",
                 actual_output=rendered,
+            case_fingerprint=fingerprint,
+                case_fingerprint=fingerprint,
             )
 
         return EvalResult(
@@ -124,10 +144,21 @@ class EvaluationEngine:
         """Reject regressions on baseline cases, even if aggregate score improves."""
         if not 0.0 <= minimum_pass_rate <= 1.0:
             raise ValueError("minimum_pass_rate must be between 0 and 1.")
+        if baseline.suite_name != candidate.suite_name:
+            raise ValueError("Baseline and candidate must use the same suite name.")
         baseline_results = {item.case_id: item for item in baseline.results}
         candidate_results = {item.case_id: item for item in candidate.results}
         if baseline_results.keys() != candidate_results.keys():
             raise ValueError("Baseline and candidate must contain exactly the same case IDs.")
+
+        for case_id, baseline_item in baseline_results.items():
+            candidate_item = candidate_results[case_id]
+            if not baseline_item.case_fingerprint or not candidate_item.case_fingerprint:
+                raise ValueError("Baseline and candidate must include case fingerprints.")
+            if baseline_item.case_fingerprint != candidate_item.case_fingerprint:
+                raise ValueError(
+                    f"Evaluation case definition changed for case ID: {case_id}."
+                )
 
         regressions = [
             baseline_results[case_id].case_name
