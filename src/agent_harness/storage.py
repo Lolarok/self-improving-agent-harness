@@ -97,6 +97,14 @@ class SQLiteStore:
                 );
                 """
             )
+            columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(proposal_events)")
+            }
+            if "actor" not in columns:
+                connection.execute(
+                    "ALTER TABLE proposal_events ADD COLUMN actor TEXT NOT NULL DEFAULT 'system'"
+                )
 
     def save_execution(self, task: Task, result: TaskResult) -> None:
         """Persist a task and its outcome. Re-saving a task updates its record."""
@@ -207,7 +215,7 @@ class SQLiteStore:
         return row is not None
 
     def record_proposal_decision(
-        self, proposal: Any, *, reason: str, created_at: str
+        self, proposal: Any, *, reason: str, created_at: str, actor: str = "system"
     ) -> None:
         """Persist a valid state transition and append an immutable audit event."""
         payload = proposal.to_dict()
@@ -241,11 +249,20 @@ class SQLiteStore:
             )
             connection.execute(
                 """
-                INSERT INTO proposal_events (proposal_id, status, reason, created_at)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO proposal_events (proposal_id, status, reason, created_at, actor)
+                VALUES (?, ?, ?, ?, ?)
                 """,
-                (payload["proposal_id"], payload["status"], reason, created_at),
+                (payload["proposal_id"], payload["status"], reason, created_at, actor),
             )
+
+    def get_improvement_proposal(self, proposal_id: str) -> dict[str, Any] | None:
+        """Return one proposal with its structured payload."""
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM improvement_proposals WHERE proposal_id = ?",
+                (proposal_id,),
+            ).fetchone()
+        return dict(row) if row is not None else None
 
     def list_improvement_proposals(
         self, *, status: str | None = None, limit: int = 50
