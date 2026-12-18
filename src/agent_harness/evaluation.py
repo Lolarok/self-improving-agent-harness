@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
 import hashlib
 import json
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -62,9 +62,11 @@ class RegressionReport:
 
 
 class EvaluationEngine:
+    """Runs evaluation cases and blocks candidates that regress on baseline cases."""
+
     @staticmethod
     def _case_fingerprint(case: EvalCase) -> str:
-        """Hash the immutable evaluation definition, not its execution result."""
+        """Hash the evaluation definition, not its execution result."""
         definition = {
             "name": case.name,
             "input": case.input,
@@ -75,8 +77,6 @@ class EvaluationEngine:
             definition, sort_keys=True, separators=(",", ":"), default=str
         )
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
-    """Runs evaluation cases and blocks candidates that regress on baseline cases."""
 
     def run_case(
         self,
@@ -103,7 +103,6 @@ class EvaluationEngine:
                 passed=False,
                 reason=f"Expected output to contain: {case.expected_contains!r}",
                 actual_output=rendered,
-            case_fingerprint=fingerprint,
                 case_fingerprint=fingerprint,
             )
 
@@ -113,6 +112,7 @@ class EvaluationEngine:
             passed=True,
             reason="All configured checks passed.",
             actual_output=rendered,
+            case_fingerprint=fingerprint,
         )
 
     def run_suite(
@@ -141,11 +141,12 @@ class EvaluationEngine:
         *,
         minimum_pass_rate: float = 1.0,
     ) -> RegressionReport:
-        """Reject regressions on baseline cases, even if aggregate score improves."""
+        """Reject regressions and any change to the baseline evaluation definitions."""
         if not 0.0 <= minimum_pass_rate <= 1.0:
             raise ValueError("minimum_pass_rate must be between 0 and 1.")
         if baseline.suite_name != candidate.suite_name:
             raise ValueError("Baseline and candidate must use the same suite name.")
+
         baseline_results = {item.case_id: item for item in baseline.results}
         candidate_results = {item.case_id: item for item in candidate.results}
         if baseline_results.keys() != candidate_results.keys():
