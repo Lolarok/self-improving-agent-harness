@@ -75,3 +75,24 @@ def test_empty_suite_has_zero_pass_rate_and_cannot_pass_default_gate():
 
     assert report.pass_rate == 0.0
     assert not engine.compare_to_baseline(report, report).approved
+
+
+def test_regression_gate_rejects_changed_case_definition_with_same_id():
+    engine = EvaluationEngine()
+    baseline_case = EvalCase(
+        name="must contain greeting",
+        input={"value": "hello"},
+        expected_contains="hello",
+        case_id="stable-case",
+    )
+    changed_case = EvalCase(
+        name="must contain greeting",
+        input={"value": "hello"},
+        expected_contains="h",
+        case_id="stable-case",
+    )
+    baseline = engine.run_suite([baseline_case], lambda data: data["value"], suite_name="core")
+    candidate = engine.run_suite([changed_case], lambda data: data["value"], suite_name="core")
+
+    with pytest.raises(ValueError, match="definition changed"):
+        engine.compare_to_baseline(baseline, candidate)
