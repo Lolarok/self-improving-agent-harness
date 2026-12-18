@@ -64,3 +64,4 @@ class EvalResult:
     reason: str
     actual_output: str = ""
     evaluated_at: str = field(default_factory=utc_now)
+    case_fingerprint: str = ""
