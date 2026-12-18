@@ -43,7 +43,7 @@ class FailureAnalyzer:
                 workflow=workflow,
                 error_type=error_type,
                 occurrence_count=len(task_ids),
-                task_ids=task_ids,
+                task_ids=sorted(task_ids),
             )
             for (workflow, error_type), task_ids in groups.items()
         ]
@@ -69,8 +69,11 @@ class FailureAnalyzer:
         for pattern in patterns:
             if pattern.occurrence_count < minimum_occurrences:
                 continue
+            title = f"Investigate recurring {pattern.error_type} in {pattern.workflow}"
+            if store.has_improvement_proposal(title):
+                continue
             proposal = engine.create_proposal(
-                title=f"Investigate recurring {pattern.error_type} in {pattern.workflow}",
+                title=title,
                 rationale=(
                     f"The workflow '{pattern.workflow}' recorded "
                     f"{pattern.occurrence_count} failures of type {pattern.error_type}."
