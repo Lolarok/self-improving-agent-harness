@@ -7,7 +7,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from .agents import AgentContext, AgentRegistry
-from .models import Task
+from .models import Task, TaskResult
+from .storage import SQLiteStore
 from .tools import ToolCallResult, ToolRegistry
 
 
@@ -33,15 +34,17 @@ class AgentRunResult:
 
 
 class AgentRuntime:
-    """Runs only registered agents with access to an explicit tool allowlist."""
+    """Runs registered agents with explicit tools and optional SQLite history."""
 
     def __init__(
         self,
         agents: AgentRegistry,
         tools: ToolRegistry | None = None,
+        store: SQLiteStore | None = None,
     ) -> None:
         self.agents = agents
         self.tools = tools or ToolRegistry()
+        self.store = store
 
     def run(self, agent_name: str, task: Task) -> AgentRunResult:
         started_at = _now()
@@ -56,7 +59,7 @@ class AgentRuntime:
             status = "failed"
             error = f"{type(exc).__name__}: {exc}"
 
-        return AgentRunResult(
+        result = AgentRunResult(
             task_id=task.task_id,
             agent_name=agent_name,
             status=status,
@@ -66,3 +69,20 @@ class AgentRuntime:
             started_at=started_at,
             finished_at=_now(),
         )
+        if self.store is not None:
+            self.store.save_execution(
+                task,
+                TaskResult(
+                    task_id=result.task_id,
+                    status=result.status,
+                    output=result.output,
+                    error=result.error,
+                    started_at=result.started_at,
+                    finished_at=result.finished_at,
+                    metadata={
+                        "agent_name": result.agent_name,
+                        "tool_calls": [asdict(call) for call in result.tool_calls],
+                    },
+                ),
+            )
+        return result
