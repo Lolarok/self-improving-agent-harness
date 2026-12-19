@@ -139,7 +139,7 @@ class ExampleProvider:
     def generate(self, request, *, model_id):
         # Replace this adapter with a real provider integration.
         return ModelResponse(
-            content=f\"Response from {model_id}\",
+            content=f"Response from {model_id}",
             input_tokens=120,
             output_tokens=40,
         )
@@ -147,12 +147,12 @@ class ExampleProvider:
 models = ModelRegistry()
 models.register(
     ModelProfile(
-        name=\"economy\", provider=\"example\", model_id=\"example-small\",
+        name="economy", provider="example", model_id="example-small",
         tier=1, input_cost_per_million=0.15, output_cost_per_million=0.60,
     ),
     ExampleProvider(),
 )
-result = ModelGateway(models).generate(ModelRequest(prompt=\"Explain regression tests.\"))
+result = ModelGateway(models).generate(ModelRequest(prompt="Explain regression tests."))
 print(result.response.content, result.estimated_cost_usd)
 ```
 
