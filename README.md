@@ -92,6 +92,35 @@ The regression gate requires identical case IDs and unchanged case definitions (
 
 ## Current status
 
-The repository includes a provider-independent task runner, workflow registry, SQLite execution history and candidate observations, a versioned method library, deterministic evaluation suites with definition fingerprints, a baseline regression gate, persisted evaluation reports, recurring failure-pattern analysis with duplicate-proposal prevention, SQLite foreign-key enforcement, persisted improvement proposals, and an append-only decision history with enforced state transitions and reviewer attribution. The ImprovementCycle service connects failure scans to regression-gated, auditable human review. Proposals remain suggestions until regression checks pass and a human explicitly approves them. GitHub Actions runs the test suite and lint checks on pushes and pull requests.
+The repository includes a provider-independent task runner, workflow registry, specialist-agent registry, explicit tool allowlist, and agent runtime with per-tool execution records. It also includes SQLite execution history and candidate observations, a versioned method library, deterministic evaluation suites with definition fingerprints, a baseline regression gate, persisted evaluation reports, recurring failure-pattern analysis with duplicate-proposal prevention, SQLite foreign-key enforcement, persisted improvement proposals, and an append-only decision history with enforced state transitions and reviewer attribution. The ImprovementCycle service connects failure scans to regression-gated, auditable human review. Proposals remain suggestions until regression checks pass and a human explicitly approves them. GitHub Actions runs the test suite and lint checks on pushes and pull requests.
 
 This is an early foundation, not yet a production-ready autonomous agent. Model providers, external tools, persistent task execution, and the dashboard will be introduced in later milestones with tests around each capability.
+
+
+## Agent and tool runtime
+
+Agents are registered as named specialists and receive a task context. They can invoke only tools explicitly registered in the `ToolRegistry`; tool calls produce structured success/failure records that are retained in the agent run result. The runtime is provider-independent: model-backed agents can be added behind the same contract without coupling the core to a specific API.
+
+```python
+from agent_harness import AgentRegistry, AgentRuntime, FunctionalAgent, ToolRegistry
+from agent_harness.models import Task
+
+tools = ToolRegistry()
+tools.register("lookup", lambda data: {"result": data["query"]})
+
+agents = AgentRegistry()
+agents.register(FunctionalAgent(
+    name="researcher",
+    handler=lambda context: context.call_tool(
+        "lookup", {"query": context.task.input["query"]}
+    ).output,
+))
+
+result = AgentRuntime(agents, tools).run(
+    "researcher",
+    Task(description="Look up a topic", input={"query": "agent evaluation"}),
+)
+print(result.status, result.output, len(result.tool_calls))
+```
+
+The runtime does not grant implicit network, filesystem, or shell access. Those capabilities must be exposed as separately registered tools with their own permission and validation policies.
