@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from .llm import ModelGateway, ModelRequest, ModelRun
 from .models import Task
 from .tools import ToolCallResult, ToolRegistry
 
@@ -19,6 +20,25 @@ class AgentContext:
     task: Task
     tools: ToolRegistry
     tool_calls: list[ToolCallResult]
+    model_gateway: ModelGateway | None = None
+    model_calls: list[ModelRun] | None = None
+
+    def call_model(
+        self,
+        request: ModelRequest,
+        *,
+        required_tier: int = 1,
+        model_name: str | None = None,
+    ) -> ModelRun:
+        """Generate text through the configured model gateway."""
+        if self.model_gateway is None:
+            raise RuntimeError("No model gateway is configured for this agent.")
+        result = self.model_gateway.generate(
+            request, required_tier=required_tier, model_name=model_name
+        )
+        if self.model_calls is not None:
+            self.model_calls.append(result)
+        return result
 
     def call_tool(self, name: str, payload: dict[str, Any]) -> ToolCallResult:
         """Call a registered tool and retain its result in this agent run."""
