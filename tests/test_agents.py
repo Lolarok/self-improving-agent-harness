@@ -77,3 +77,32 @@ def test_tool_registry_rejects_unknown_tools_and_duplicate_names():
         tools.register("lookup", lambda _: "other")
     with pytest.raises(KeyError, match="Unknown tool"):
         tools.execute("not-allowed", {})
+
+
+
+def test_agent_runtime_persists_agent_and_tool_execution_history(tmp_path):
+    from agent_harness.storage import SQLiteStore
+
+    store = SQLiteStore(tmp_path / "agent-history.sqlite3")
+    tools = ToolRegistry()
+    tools.register("lookup", lambda payload: payload["value"])
+    agents = AgentRegistry()
+    agents.register(
+        FunctionalAgent(
+            name="researcher",
+            handler=lambda context: context.call_tool(
+                "lookup", {"value": "persisted"}
+            ).output,
+        )
+    )
+
+    result = AgentRuntime(agents, tools, store).run(
+        "researcher", Task(description="Persist agent run")
+    )
+
+    records = store.list_executions()
+    assert result.status == "succeeded"
+    assert len(records) == 1
+    assert records[0]["metadata_json"]
+    assert '"agent_name": "researcher"' in records[0]["metadata_json"]
+    assert '"tool_name": "lookup"' in records[0]["metadata_json"]
