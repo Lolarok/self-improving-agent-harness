@@ -2,6 +2,7 @@
 
 from .agents import AgentContext, AgentRegistry, FunctionalAgent
 from .runtime import AgentRunResult, AgentRuntime
+from .llm import ModelGateway, ModelProfile, ModelRegistry, ModelRequest, ModelResponse
 from .tools import ToolCallResult, ToolDefinition, ToolRegistry
 
 __version__ = "0.1.0"
@@ -12,6 +13,11 @@ __all__ = [
     "AgentRunResult",
     "AgentRuntime",
     "FunctionalAgent",
+    "ModelGateway",
+    "ModelProfile",
+    "ModelRegistry",
+    "ModelRequest",
+    "ModelResponse",
     "ToolCallResult",
     "ToolDefinition",
     "ToolRegistry",
