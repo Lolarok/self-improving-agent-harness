@@ -106,3 +106,54 @@ def test_agent_runtime_persists_agent_and_tool_execution_history(tmp_path):
     assert records[0]["metadata_json"]
     assert '"agent_name": "researcher"' in records[0]["metadata_json"]
     assert '"tool_name": "lookup"' in records[0]["metadata_json"]
+
+
+def test_agent_runtime_can_call_model_gateway_and_persist_usage(tmp_path):
+    from agent_harness.llm import ModelGateway, ModelProfile, ModelRegistry, ModelResponse
+    from agent_harness.storage import SQLiteStore
+
+    class FakeProvider:
+        def generate(self, request, *, model_id):
+            return ModelResponse(
+                content=f"answer:{request.prompt}",
+                input_tokens=80,
+                output_tokens=20,
+            )
+
+    registry = ModelRegistry()
+    registry.register(
+        ModelProfile(
+            name="small",
+            provider="mock",
+            model_id="mock-small",
+            tier=1,
+            input_cost_per_million=1.0,
+            output_cost_per_million=2.0,
+        ),
+        FakeProvider(),
+    )
+    gateway = ModelGateway(registry)
+    agents = AgentRegistry()
+    agents.register(
+        FunctionalAgent(
+            name="writer",
+            handler=lambda context: context.call_model(
+                __import__("agent_harness.llm", fromlist=["ModelRequest"]).ModelRequest(
+                    prompt=context.task.description
+                )
+            ).response.content,
+        )
+    )
+    store = SQLiteStore(tmp_path / "model-agent-history.sqlite3")
+
+    result = AgentRuntime(
+        agents, store=store, model_gateway=gateway
+    ).run("writer", Task(description="Write a short answer"))
+
+    assert result.status == "succeeded"
+    assert result.output == "answer:Write a short answer"
+    assert len(result.model_calls) == 1
+    assert result.model_calls[0].estimated_cost_usd == 0.00012
+    record = store.list_executions()[0]
+    assert '"model_name": "small"' in record["metadata_json"]
+    assert '"estimated_cost_usd": 0.00012' in record["metadata_json"]
