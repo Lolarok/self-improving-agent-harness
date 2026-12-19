@@ -1,0 +1,68 @@
+"""Execution runtime for registered agents."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+from .agents import AgentContext, AgentRegistry
+from .models import Task
+from .tools import ToolCallResult, ToolRegistry
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+@dataclass(slots=True)
+class AgentRunResult:
+    """Auditable outcome of a specialist agent execution."""
+
+    task_id: str
+    agent_name: str
+    status: str
+    output: Any = None
+    error: str | None = None
+    tool_calls: list[ToolCallResult] = field(default_factory=list)
+    started_at: str = field(default_factory=_now)
+    finished_at: str = field(default_factory=_now)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+class AgentRuntime:
+    """Runs only registered agents with access to an explicit tool allowlist."""
+
+    def __init__(
+        self,
+        agents: AgentRegistry,
+        tools: ToolRegistry | None = None,
+    ) -> None:
+        self.agents = agents
+        self.tools = tools or ToolRegistry()
+
+    def run(self, agent_name: str, task: Task) -> AgentRunResult:
+        started_at = _now()
+        context = AgentContext(task=task, tools=self.tools, tool_calls=[])
+        try:
+            agent = self.agents.get(agent_name)
+            output = agent.run(context)
+            status = "succeeded"
+            error = None
+        except Exception as exc:  # noqa: BLE001 - agent failures are returned as results.
+            output = None
+            status = "failed"
+            error = f"{type(exc).__name__}: {exc}"
+
+        return AgentRunResult(
+            task_id=task.task_id,
+            agent_name=agent_name,
+            status=status,
+            output=output,
+            error=error,
+            tool_calls=context.tool_calls,
+            started_at=started_at,
+            finished_at=_now(),
+        )
