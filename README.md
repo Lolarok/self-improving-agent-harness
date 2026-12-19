@@ -29,7 +29,9 @@ The project is being built in deliberate stages. The first milestones establish 
 - [x] Milestone 2: reusable method library and persistence
 - [x] Milestone 3 foundation: deterministic evaluation, immutable case fingerprints, and regression gate (further hardening ongoing)
 - [x] Milestone 4 foundation: failure-pattern analysis, persisted proposals, and human-controlled promotion gate (model-assisted diagnosis still to come)
-- [x] Milestone 4 hardening: unified improvement lifecycle and actor-attributed review audit\n- [x] Milestone 5 foundation: provider-neutral model contracts, model registry, capability-aware routing, and usage-based cost accounting\n- [ ] Milestone 5 next: production provider adapters, durable model-call telemetry, and dashboard
+- [x] Milestone 4 hardening: unified improvement lifecycle and actor-attributed review audit
+- [x] Milestone 5 foundation: provider-neutral model contracts, model registry, capability-aware routing, and usage-based cost accounting
+- [ ] Milestone 5 next: production provider adapters, durable model-call telemetry, and dashboard
 
 ## Getting started
 
@@ -123,4 +125,35 @@ result = AgentRuntime(agents, tools).run(
 print(result.status, result.output, len(result.tool_calls))
 ```
 
-The runtime does not grant implicit network, filesystem, or shell access. Those capabilities must be exposed as separately registered tools with their own permission and validation policies.\n\n## Provider-neutral model gateway\n\nThe model layer defines a common request/response contract, a registry for explicitly configured provider adapters, and a router that selects the lowest-cost model meeting a required capability tier. Provider adapters report token usage; the gateway calculates a transparent cost estimate from the configured per-million-token prices. The core has no provider SDK dependency.\n\n```python\nfrom agent_harness import ModelGateway, ModelProfile, ModelRegistry, ModelRequest\nfrom agent_harness.llm import ModelResponse\n\nclass ExampleProvider:\n    def generate(self, request, *, model_id):\n        # Replace this adapter with a real provider integration.\n        return ModelResponse(\n            content=f\"Response from {model_id}\",\n            input_tokens=120,\n            output_tokens=40,\n        )\n\nmodels = ModelRegistry()\nmodels.register(\n    ModelProfile(\n        name=\"economy\", provider=\"example\", model_id=\"example-small\",\n        tier=1, input_cost_per_million=0.15, output_cost_per_million=0.60,\n    ),\n    ExampleProvider(),\n)\nresult = ModelGateway(models).generate(ModelRequest(prompt=\"Explain regression tests.\"))\nprint(result.response.content, result.estimated_cost_usd)\n```\n\nThe current gateway is an integration boundary, not yet a live connection to a commercial model API. Real provider adapters, retries/timeouts, persistent model-call telemetry, and budget enforcement will be added behind this interface and covered by dedicated tests.
+The runtime does not grant implicit network, filesystem, or shell access. Those capabilities must be exposed as separately registered tools with their own permission and validation policies.
+
+## Provider-neutral model gateway
+
+The model layer defines a common request/response contract, a registry for explicitly configured provider adapters, and a router that selects the lowest-cost model meeting a required capability tier. Provider adapters report token usage; the gateway calculates a transparent cost estimate from the configured per-million-token prices. The core has no provider SDK dependency.
+
+```python
+from agent_harness import ModelGateway, ModelProfile, ModelRegistry, ModelRequest
+from agent_harness.llm import ModelResponse
+
+class ExampleProvider:
+    def generate(self, request, *, model_id):
+        # Replace this adapter with a real provider integration.
+        return ModelResponse(
+            content=f\"Response from {model_id}\",
+            input_tokens=120,
+            output_tokens=40,
+        )
+
+models = ModelRegistry()
+models.register(
+    ModelProfile(
+        name=\"economy\", provider=\"example\", model_id=\"example-small\",
+        tier=1, input_cost_per_million=0.15, output_cost_per_million=0.60,
+    ),
+    ExampleProvider(),
+)
+result = ModelGateway(models).generate(ModelRequest(prompt=\"Explain regression tests.\"))
+print(result.response.content, result.estimated_cost_usd)
+```
+
+The current gateway is an integration boundary, not yet a live connection to a commercial model API. Real provider adapters, retries/timeouts, persistent model-call telemetry, and budget enforcement will be added behind this interface and covered by dedicated tests.
