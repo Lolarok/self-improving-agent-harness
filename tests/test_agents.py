@@ -109,7 +109,13 @@ def test_agent_runtime_persists_agent_and_tool_execution_history(tmp_path):
 
 
 def test_agent_runtime_can_call_model_gateway_and_persist_usage(tmp_path):
-    from agent_harness.llm import ModelGateway, ModelProfile, ModelRegistry, ModelResponse
+    from agent_harness.llm import (
+        ModelGateway,
+        ModelProfile,
+        ModelRegistry,
+        ModelRequest,
+        ModelResponse,
+    )
     from agent_harness.storage import SQLiteStore
 
     class FakeProvider:
@@ -138,9 +144,7 @@ def test_agent_runtime_can_call_model_gateway_and_persist_usage(tmp_path):
         FunctionalAgent(
             name="writer",
             handler=lambda context: context.call_model(
-                __import__("agent_harness.llm", fromlist=["ModelRequest"]).ModelRequest(
-                    prompt=context.task.description
-                )
+                ModelRequest(prompt=context.task.description)
             ).response.content,
         )
     )
