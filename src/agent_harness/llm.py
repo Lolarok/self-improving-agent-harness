@@ -149,9 +149,25 @@ class ModelRouter:
 class ModelGateway:
     """Route requests, call provider adapters, and calculate usage-based costs."""
 
-    def __init__(self, registry: ModelRegistry) -> None:
+    def __init__(
+        self,
+        registry: ModelRegistry,
+        *,
+        usage_store: Any | None = None,
+        max_cost_per_call_usd: float | None = None,
+        max_total_cost_usd: float | None = None,
+    ) -> None:
+        for name, value in (
+            ("max_cost_per_call_usd", max_cost_per_call_usd),
+            ("max_total_cost_usd", max_total_cost_usd),
+        ):
+            if value is not None and value < 0:
+                raise ValueError(f"{name} cannot be negative.")
         self.registry = registry
         self.router = ModelRouter(registry)
+        self.usage_store = usage_store
+        self.max_cost_per_call_usd = max_cost_per_call_usd
+        self.max_total_cost_usd = max_total_cost_usd
 
     def generate(
         self,
@@ -171,14 +187,34 @@ class ModelGateway:
         if supports_tools and not profile.supports_tools:
             raise ValueError("Selected model does not support tools.")
 
+        # Conservative preflight estimate: roughly one token per three characters,
+        # plus the full output allowance. This is a guardrail, not tokenizer billing.
+        estimated_input_tokens = (len(request.prompt + (request.system_prompt or "")) + 2) // 3
+        estimated_cost = (
+            estimated_input_tokens * profile.input_cost_per_million
+            + request.max_output_tokens * profile.output_cost_per_million
+        ) / 1_000_000
+        if (
+            self.max_cost_per_call_usd is not None
+            and estimated_cost > self.max_cost_per_call_usd
+        ):
+            raise ValueError("Estimated model call exceeds max_cost_per_call_usd.")
+        if self.usage_store is not None and self.max_total_cost_usd is not None:
+            spent = self.usage_store.get_model_usage_total()
+            if spent + estimated_cost > self.max_total_cost_usd:
+                raise ValueError("Estimated model call would exceed max_total_cost_usd.")
+
         response = registered.provider.generate(request, model_id=profile.model_id)
         cost = (
             response.input_tokens * profile.input_cost_per_million
             + response.output_tokens * profile.output_cost_per_million
         ) / 1_000_000
-        return ModelRun(
+        run = ModelRun(
             model_name=profile.name,
             provider=profile.provider,
             response=response,
             estimated_cost_usd=round(cost, 12),
         )
+        if self.usage_store is not None:
+            self.usage_store.save_model_usage(run)
+        return run
