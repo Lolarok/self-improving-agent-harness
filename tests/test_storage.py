@@ -163,3 +163,35 @@ def test_observation_foreign_key_rejects_unknown_source_task(tmp_path):
             created_at=utc_now(),
             source_task_id="missing-task",
         )
+
+
+def test_model_usage_is_persisted_and_totalled(tmp_path):
+    from agent_harness.llm import ModelRun, ModelResponse
+
+    store = SQLiteStore(tmp_path / "usage.sqlite3")
+    run = ModelRun(
+        model_name="economy",
+        provider="mock",
+        response=ModelResponse(
+            content="ok", input_tokens=120, output_tokens=30,
+            provider_request_id="request-1", metadata={"region": "test"},
+        ),
+        estimated_cost_usd=0.00012,
+    )
+
+    usage_id = store.save_model_usage(run, created_at=utc_now())
+    rows = store.list_model_usage()
+
+    assert rows[0]["usage_id"] == usage_id
+    assert rows[0]["provider"] == "mock"
+    assert rows[0]["model_name"] == "economy"
+    assert rows[0]["input_tokens"] == 120
+    assert rows[0]["output_tokens"] == 30
+    assert rows[0]["provider_request_id"] == "request-1"
+    assert store.get_model_usage_total() == pytest.approx(0.00012)
+
+
+def test_model_usage_limit_must_be_positive(tmp_path):
+    store = SQLiteStore(tmp_path / "usage.sqlite3")
+    with pytest.raises(ValueError, match="at least 1"):
+        store.list_model_usage(limit=0)
