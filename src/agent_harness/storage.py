@@ -59,6 +59,21 @@ class SQLiteStore:
                 CREATE INDEX IF NOT EXISTS idx_observations_category
                 ON observations(category);
 
+                CREATE TABLE IF NOT EXISTS model_usage (
+                    usage_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    created_at TEXT NOT NULL,
+                    provider TEXT NOT NULL,
+                    model_name TEXT NOT NULL,
+                    provider_request_id TEXT,
+                    input_tokens INTEGER NOT NULL,
+                    output_tokens INTEGER NOT NULL,
+                    estimated_cost_usd REAL NOT NULL,
+                    metadata_json TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_model_usage_created_at
+                ON model_usage(created_at);
+
                 CREATE TABLE IF NOT EXISTS evaluation_runs (
                     run_id INTEGER PRIMARY KEY AUTOINCREMENT,
                     suite_name TEXT NOT NULL,
@@ -148,6 +163,48 @@ class SQLiteStore:
             rows = connection.execute(
                 "SELECT * FROM executions ORDER BY finished_at DESC LIMIT ?",
                 (limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def save_model_usage(self, run: Any, *, created_at: str | None = None) -> int:
+        """Persist normalized model usage and its estimated cost."""
+        from datetime import UTC, datetime
+
+        timestamp = created_at or datetime.now(UTC).isoformat()
+        response = run.response
+        metadata = dict(response.metadata)
+        with self._connect() as connection:
+            cursor = connection.execute(
+                """
+                INSERT INTO model_usage (
+                    created_at, provider, model_name, provider_request_id,
+                    input_tokens, output_tokens, estimated_cost_usd, metadata_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    timestamp, run.provider, run.model_name,
+                    response.provider_request_id, response.input_tokens,
+                    response.output_tokens, run.estimated_cost_usd,
+                    json.dumps(metadata, ensure_ascii=False, default=str),
+                ),
+            )
+            return int(cursor.lastrowid)
+
+    def get_model_usage_total(self) -> float:
+        """Return the sum of all persisted model-call cost estimates in USD."""
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT COALESCE(SUM(estimated_cost_usd), 0) AS total FROM model_usage"
+            ).fetchone()
+        return float(row["total"])
+
+    def list_model_usage(self, *, limit: int = 100) -> list[dict[str, Any]]:
+        """Return recent model calls with token counts and estimated costs."""
+        if limit < 1:
+            raise ValueError("limit must be at least 1")
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM model_usage ORDER BY usage_id DESC LIMIT ?", (limit,)
             ).fetchall()
         return [dict(row) for row in rows]
 
