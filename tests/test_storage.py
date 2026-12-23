@@ -4,6 +4,7 @@ import pytest
 
 from agent_harness.evaluation import RegressionReport
 from agent_harness.improvement import ImprovementEngine
+from agent_harness.llm import ModelResponse, ModelRun
 from agent_harness.models import Task, TaskResult, utc_now
 from agent_harness.storage import SQLiteStore
 
@@ -166,8 +167,6 @@ def test_observation_foreign_key_rejects_unknown_source_task(tmp_path):
 
 
 def test_model_usage_is_persisted_and_totalled(tmp_path):
-    from agent_harness.llm import ModelRun, ModelResponse
-
     store = SQLiteStore(tmp_path / "usage.sqlite3")
     run = ModelRun(
         model_name="economy",
