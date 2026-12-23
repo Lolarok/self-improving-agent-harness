@@ -111,3 +111,80 @@ def test_model_request_validates_limits():
         ModelRequest(prompt="  ")
     with pytest.raises(ValueError, match="at least 1"):
         ModelRequest(prompt="hello", max_output_tokens=0)
+
+
+def test_gateway_persists_model_usage_and_enforces_call_budget():
+    class UsageStore:
+        def __init__(self):
+            self.runs = []
+
+        def get_model_usage_total(self):
+            return sum(run.estimated_cost_usd for run in self.runs)
+
+        def save_model_usage(self, run):
+            self.runs.append(run)
+
+    registry = ModelRegistry()
+    provider = FakeProvider(input_tokens=100, output_tokens=50)
+    registry.register(
+        ModelProfile(
+            "budget-model", "mock", "mock-v1",
+            input_cost_per_million=1.0, output_cost_per_million=1.0,
+        ),
+        provider,
+    )
+    store = UsageStore()
+    gateway = ModelGateway(
+        registry, usage_store=store, max_cost_per_call_usd=0.001,
+        max_total_cost_usd=0.002,
+    )
+
+    result = gateway.generate(ModelRequest(prompt="hello", max_output_tokens=100))
+
+    assert result.estimated_cost_usd == 0.00015
+    assert len(store.runs) == 1
+
+
+def test_gateway_rejects_call_that_exceeds_preflight_budget():
+    registry = ModelRegistry()
+    provider = FakeProvider()
+    registry.register(
+        ModelProfile(
+            "expensive", "mock", "mock-v1",
+            input_cost_per_million=10.0, output_cost_per_million=20.0,
+        ),
+        provider,
+    )
+    gateway = ModelGateway(registry, max_cost_per_call_usd=0.0001)
+
+    with pytest.raises(ValueError, match="max_cost_per_call_usd"):
+        gateway.generate(ModelRequest(prompt="hello", max_output_tokens=100))
+
+    assert provider.called_with is None
+
+
+def test_gateway_rejects_call_that_exceeds_cumulative_budget():
+    class UsageStore:
+        def get_model_usage_total(self):
+            return 0.01
+
+        def save_model_usage(self, run):
+            raise AssertionError("Rejected call must not be persisted")
+
+    registry = ModelRegistry()
+    provider = FakeProvider()
+    registry.register(
+        ModelProfile("model", "mock", "mock-v1", output_cost_per_million=10),
+        provider,
+    )
+    gateway = ModelGateway(registry, usage_store=UsageStore(), max_total_cost_usd=0.0101)
+
+    with pytest.raises(ValueError, match="max_total_cost_usd"):
+        gateway.generate(ModelRequest(prompt="hello", max_output_tokens=1000))
+
+    assert provider.called_with is None
+
+
+def test_gateway_validates_budget_configuration():
+    with pytest.raises(ValueError, match="cannot be negative"):
+        ModelGateway(ModelRegistry(), max_total_cost_usd=-1)
