@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from .evaluation import RegressionReport
 from .diagnostics import FailureDiagnosis, ModelFailureDiagnostician
+from .evaluation import RegressionReport
 from .failure_analysis import FailureAnalyzer, FailurePattern
 from .improvement import ImprovementEngine, ImprovementProposal, PromotionDecision
 from .models import utc_now
