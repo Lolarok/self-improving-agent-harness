@@ -224,7 +224,6 @@ def test_cycle_requires_human_review_before_accepting_failure_diagnosis(tmp_path
     )
     assert reviewed["status"] == "verified"
     # The original model output remains marked unverified; human review is separate.
-    import json
     assert json.loads(reviewed["metadata_json"])["verified"] is False
     events = store.list_observation_events(observation_id)
     assert len(events) == 1
