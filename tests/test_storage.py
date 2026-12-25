@@ -194,3 +194,52 @@ def test_model_usage_limit_must_be_positive(tmp_path):
     store = SQLiteStore(tmp_path / "usage.sqlite3")
     with pytest.raises(ValueError, match="at least 1"):
         store.list_model_usage(limit=0)
+
+
+def test_existing_database_migrates_observation_review_schema(tmp_path):
+    database = tmp_path / "legacy.sqlite3"
+    with sqlite3.connect(database) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE observations (
+                observation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                category TEXT NOT NULL,
+                content TEXT NOT NULL,
+                source_task_id TEXT,
+                confidence REAL NOT NULL DEFAULT 0.5,
+                created_at TEXT NOT NULL,
+                metadata_json TEXT NOT NULL
+            );
+            CREATE TABLE proposal_events (
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                proposal_id TEXT NOT NULL,
+                status TEXT NOT NULL,
+                reason TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            INSERT INTO observations (
+                category, content, confidence, created_at, metadata_json
+            ) VALUES (
+                'failure_diagnosis', 'Legacy candidate', 0.25,
+                '2026-12-25T00:00:00+00:00', '{}'
+            );
+            """
+        )
+
+    store = SQLiteStore(database)
+    observation = store.get_observation(1)
+
+    assert observation is not None
+    assert observation["status"] == "candidate"
+    columns = {row["name"] for row in sqlite3.connect(database).execute(
+        "PRAGMA table_info(proposal_events)"
+    )}
+    assert "actor" in columns
+    store.review_observation(
+        1,
+        status="verified",
+        actor="migration-reviewer",
+        reason="Reviewed after schema migration.",
+        created_at=utc_now(),
+    )
+    assert store.get_observation(1)["status"] == "verified"
