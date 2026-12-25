@@ -25,6 +25,8 @@ from agent_harness.workflows import WorkflowRegistry
 def fragile_record_parser(payload: dict[str, Any]) -> dict[str, str]:
     """The deliberately flawed v1 workflow: malformed records raise ValueError."""
     name, email = payload["record"].split("|")
+    if not name.strip() or not email.strip():
+        raise ValueError("Contact name and email are required.")
     return {"status": "ok", "name": name.strip(), "email": email.strip()}
 
 
