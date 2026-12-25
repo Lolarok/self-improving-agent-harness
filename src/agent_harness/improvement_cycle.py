@@ -65,6 +65,38 @@ class ImprovementCycle:
         )
         return diagnosis
 
+    def review_failure_diagnosis(
+        self,
+        observation_id: int,
+        *,
+        reviewed_by: str,
+        decision: str,
+        reason: str,
+    ) -> dict[str, Any]:
+        """Accept or reject a candidate diagnosis through an auditable human decision.
+
+        The model-generated diagnosis remains unverified as model output. The
+        separate observation status records the human review decision.
+        """
+        if not reviewed_by.strip():
+            raise ValueError("reviewed_by cannot be blank.")
+        if decision not in {"verified", "rejected"}:
+            raise ValueError("decision must be verified or rejected.")
+        if not reason.strip():
+            raise ValueError("A review reason is required.")
+
+        self.store.review_observation(
+            observation_id,
+            status=decision,
+            actor=reviewed_by,
+            reason=reason,
+            created_at=utc_now(),
+        )
+        observation = self.store.get_observation(observation_id)
+        if observation is None:
+            raise ValueError(f"Unknown observation: {observation_id}")
+        return observation
+
     def review_proposal(
         self,
         proposal_id: str,
