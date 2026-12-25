@@ -178,3 +178,93 @@ def test_cycle_does_not_persist_diagnosis_when_budget_blocks_model_call(tmp_path
 
     assert store.list_observations(category="failure_diagnosis") == []
     assert store.get_model_usage_total() == 0
+
+
+def test_cycle_requires_human_review_before_accepting_failure_diagnosis(tmp_path):
+    store = SQLiteStore(tmp_path / "review-diagnosis.sqlite3")
+    registry = ModelRegistry()
+    registry.register(
+        ModelProfile(
+            name="diagnostic",
+            provider="mock",
+            model_id="mock-v1",
+            input_cost_per_million=1,
+            output_cost_per_million=2,
+        ),
+        CycleDiagnosticProvider(),
+    )
+    cycle = ImprovementCycle(store)
+    diagnosis = cycle.diagnose_failure_pattern(
+        FailurePattern(
+            workflow="research",
+            error_type="TimeoutError",
+            occurrence_count=2,
+            task_ids=["task-a", "task-b"],
+        ),
+        ModelFailureDiagnostician(ModelGateway(registry, usage_store=store)),
+    )
+    observation = store.list_observations(category="failure_diagnosis")[0]
+    observation_id = observation["observation_id"]
+    assert observation["status"] == "candidate"
+
+    try:
+        cycle.review_failure_diagnosis(
+            observation_id, reviewed_by=" ", decision="verified", reason="Looks sound"
+        )
+    except ValueError as exc:
+        assert "reviewed_by" in str(exc)
+    else:
+        raise AssertionError("A named human reviewer must be required.")
+
+    reviewed = cycle.review_failure_diagnosis(
+        observation_id,
+        reviewed_by="reliability-reviewer",
+        decision="verified",
+        reason="Confirmed against the workflow's incident history.",
+    )
+    assert reviewed["status"] == "verified"
+    # The original model output remains marked unverified; human review is separate.
+    import json
+    assert json.loads(reviewed["metadata_json"])["verified"] is False
+    events = store.list_observation_events(observation_id)
+    assert len(events) == 1
+    assert events[0]["status"] == "verified"
+    assert events[0]["actor"] == "reliability-reviewer"
+    assert events[0]["reason"].startswith("Confirmed")
+
+    try:
+        cycle.review_failure_diagnosis(
+            observation_id,
+            reviewed_by="another-reviewer",
+            decision="rejected",
+            reason="Changed mind",
+        )
+    except ValueError as exc:
+        assert "not reviewable" in str(exc)
+    else:
+        raise AssertionError("A reviewed diagnosis must not be reviewed twice.")
+    assert diagnosis.verified is False
+
+
+def test_cycle_can_reject_failure_diagnosis_with_audit_event(tmp_path):
+    store = SQLiteStore(tmp_path / "reject-diagnosis.sqlite3")
+    observation_id = store.save_observation(
+        category="failure_diagnosis",
+        content="Unverified model analysis.",
+        created_at="2026-12-25T00:00:00+00:00",
+        confidence=0.25,
+        metadata={"verified": False},
+    )
+    cycle = ImprovementCycle(store)
+
+    reviewed = cycle.review_failure_diagnosis(
+        observation_id,
+        reviewed_by="reviewer",
+        decision="rejected",
+        reason="The suggested cause is unsupported by evidence.",
+    )
+
+    assert reviewed["status"] == "rejected"
+    event = store.list_observation_events(observation_id)[0]
+    assert event["actor"] == "reviewer"
+    assert event["status"] == "rejected"
