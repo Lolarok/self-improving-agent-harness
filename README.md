@@ -28,12 +28,13 @@ The project is being built in deliberate stages. The first milestones establish 
 - [x] Milestone 1: task and workflow execution core
 - [x] Milestone 2: reusable method library and persistence
 - [x] Milestone 3 foundation: deterministic evaluation, immutable case fingerprints, and regression gate (further hardening ongoing)
-- [x] Milestone 4 foundation: failure-pattern analysis, persisted proposals, and human-controlled promotion gate (model-assisted diagnosis still to come)
+- [x] Milestone 4 foundation: failure-pattern analysis, persisted proposals, and human-controlled promotion gate
 - [x] Milestone 4 hardening: unified improvement lifecycle and actor-attributed review audit
 - [x] Milestone 5 foundation: provider-neutral model contracts, model registry, capability-aware routing, and usage-based cost accounting
 - [x] Milestone 5 hardening: optional OpenAI adapter, SQLite model usage ledger, and per-call/cumulative budget preflight
 - [x] Milestone 6 foundation: advisory model-assisted failure diagnosis with no automatic production changes
-- [ ] Milestone 5 next: production provider adapters, durable model-call telemetry, and dashboard
+- [x] Milestone 6 integration: persist model diagnoses as explicitly unverified observations inside the improvement lifecycle
+- [ ] Next: stronger budget coordination, richer diagnostic evaluation, and dashboard
 
 ## Getting started
 
@@ -94,7 +95,36 @@ print(decision.approved, decision.candidate_pass_rate)
 
 The regression gate requires identical case IDs and unchanged case definitions (verified by SHA-256 fingerprints), rejects any previously passing case that fails, and enforces a configurable minimum candidate pass rate. Evaluation reports can be stored in SQLite with case-level details. Baseline case definitions should be kept under version control; changing or deleting them must be treated as an explicit review, not an automatic learning action.
 
-## Advisory failure diagnosis\n\n`ModelFailureDiagnostician` can analyze a recurring `FailurePattern` through the configured `ModelGateway`. It sends only workflow name, exception type, occurrence count, and a bounded list of task identifiers—not raw task inputs or full execution payloads. The returned diagnosis is explicitly marked unverified and is advisory only: it cannot edit workflows, alter evaluation criteria, or approve proposals. Provider usage and estimated cost flow through the same gateway and optional SQLite usage ledger. This feature is opt-in; deterministic failure grouping and proposal creation continue to work without a model.\n\n## Current status\n
+## Advisory failure diagnosis
+
+`ModelFailureDiagnostician` can analyze a recurring `FailurePattern` through the configured `ModelGateway`. It sends only workflow name, exception type, occurrence count, and a bounded list of task identifiers—not raw task inputs or full execution payloads. The returned diagnosis is explicitly marked unverified and is advisory only: it cannot edit workflows, alter evaluation criteria, or approve proposals. Provider usage and estimated cost flow through the same gateway and optional SQLite usage ledger.
+
+The `ImprovementCycle.diagnose_failure_pattern(...)` method connects this optional diagnosis to the existing lifecycle. It persists the text as a low-confidence `failure_diagnosis` observation, alongside model/cost metadata and bounded task IDs. This is a candidate observation, not a trusted method or an approved change. It does not create or approve a proposal, and the feature remains opt-in.
+
+```python
+from agent_harness.failure_analysis import FailurePattern
+from agent_harness.improvement_cycle import ImprovementCycle
+from agent_harness.storage import SQLiteStore
+from agent_harness.diagnostics import ModelFailureDiagnostician
+
+# Configure ModelGateway and its provider adapter separately.
+store = SQLiteStore("data/harness.sqlite3")
+cycle = ImprovementCycle(store)
+diagnostician = ModelFailureDiagnostician(configured_model_gateway)
+
+diagnosis = cycle.diagnose_failure_pattern(
+    FailurePattern(
+        workflow="research",
+        error_type="TimeoutError",
+        occurrence_count=3,
+        task_ids=["task-a", "task-b", "task-c"],
+    ),
+    diagnostician,
+)
+print(diagnosis.verified)  # False: a human must verify any proposed lesson.
+```
+
+## Current status\n
 The repository includes a provider-independent task runner, workflow registry, specialist-agent registry, explicit tool allowlist, and agent runtime with per-tool execution records and optional model-gateway access. It also includes SQLite execution history and candidate observations, a versioned method library, deterministic evaluation suites with definition fingerprints, a baseline regression gate, persisted evaluation reports, recurring failure-pattern analysis with duplicate-proposal prevention, SQLite foreign-key enforcement, persisted improvement proposals, and an append-only decision history with enforced state transitions and reviewer attribution. The ImprovementCycle service connects failure scans to regression-gated, auditable human review. Proposals remain suggestions until regression checks pass and a human explicitly approves them. GitHub Actions runs the test suite and lint checks on pushes and pull requests.
 
 This is an early foundation, not yet a production-ready autonomous agent. Model providers, external tools, persistent task execution, and the dashboard will be introduced in later milestones with tests around each capability.
