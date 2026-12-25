@@ -6,7 +6,8 @@ import json
 from typing import Any
 
 from .evaluation import RegressionReport
-from .failure_analysis import FailureAnalyzer
+from .diagnostics import FailureDiagnosis, ModelFailureDiagnostician
+from .failure_analysis import FailureAnalyzer, FailurePattern
 from .improvement import ImprovementEngine, ImprovementProposal, PromotionDecision
 from .models import utc_now
 from .storage import SQLiteStore
@@ -33,6 +34,36 @@ class ImprovementCycle:
         return self.analyzer.propose_from_history(
             self.store, limit=limit, minimum_occurrences=minimum_occurrences
         )
+
+    def diagnose_failure_pattern(
+        self,
+        pattern: FailurePattern,
+        diagnostician: ModelFailureDiagnostician,
+        *,
+        model_name: str | None = None,
+        required_tier: int = 1,
+    ) -> FailureDiagnosis:
+        """Persist an unverified model diagnosis as a candidate observation.
+
+        Only the compact failure signature is sent to the model. The resulting
+        analysis is stored as untrusted evidence and never changes a proposal's
+        status or bypasses the regression and human-approval gates.
+        """
+        diagnosis = diagnostician.diagnose(
+            pattern, model_name=model_name, required_tier=required_tier
+        )
+        self.store.save_observation(
+            category="failure_diagnosis",
+            content=diagnosis.analysis,
+            created_at=utc_now(),
+            confidence=0.25,
+            metadata={
+                "verified": False,
+                "diagnosis": diagnosis.to_dict(),
+                "task_ids": pattern.task_ids[:20],
+            },
+        )
+        return diagnosis
 
     def review_proposal(
         self,
