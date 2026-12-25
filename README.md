@@ -35,7 +35,7 @@ The project is being built in deliberate stages. The first milestones establish 
 - [x] Milestone 6 foundation: advisory model-assisted failure diagnosis with no automatic production changes
 - [x] Milestone 6 integration: persist model diagnoses as explicitly unverified observations inside the improvement lifecycle
 - [x] Milestone 6 review gate: human verification/rejection with append-only reviewer audit events and backward-compatible SQLite migration
-- [ ] Next: turn verified knowledge into reusable methods and testable improvement proposals; harden shared budget coordination; dashboard
+- [x] First end-to-end demo: execution, recurring-failure detection, fixed-suite evaluation, and explicit human approval (no paid model calls)\n- [ ] Next: connect verified model diagnoses to reusable methods and testable improvement proposals; harden shared budget coordination; dashboard
 
 ## Getting started
 
@@ -95,6 +95,25 @@ print(decision.approved, decision.candidate_pass_rate)
 ```
 
 The regression gate requires identical case IDs and unchanged case definitions (verified by SHA-256 fingerprints), rejects any previously passing case that fails, and enforces a configurable minimum candidate pass rate. Evaluation reports can be stored in SQLite with case-level details. Baseline case definitions should be kept under version control; changing or deleting them must be treated as an explicit review, not an automatic learning action.
+
+## First end-to-end test (no API key or cost)
+
+A deterministic end-to-end demonstration is available in `examples/first_run.py`. It runs a deliberately fragile record-parsing workflow, records two failures, detects the recurring pattern, evaluates a safer candidate against the same fixed cases, and creates a reviewable improvement proposal. It uses no model provider, network access, API key, or paid service.
+
+Install the development dependencies, then run:
+
+```bash
+python -m pip install -e ".[dev]"
+python examples/first_run.py
+```
+
+The default run persists its SQLite database and evaluation reports under a timestamped directory in `data/first-run/`. It stops at `awaiting_human_approval`; it does not save a reusable method. Inspect the printed baseline/candidate pass rates and proposal before explicitly approving:
+
+```bash
+python examples/first_run.py --approve
+```
+
+The approval flag is an explicit demonstration action. Only then does the example save a versioned method file. To keep the default run non-promoting, omitting `--approve` is intentional. The example is a deterministic integration test, not yet a live-model autonomy benchmark.
 
 ## Advisory failure diagnosis
 
