@@ -231,9 +231,10 @@ def test_existing_database_migrates_observation_review_schema(tmp_path):
 
     assert observation is not None
     assert observation["status"] == "candidate"
-    columns = {row["name"] for row in sqlite3.connect(database).execute(
-        "PRAGMA table_info(proposal_events)"
-    )}
+    with sqlite3.connect(database) as connection:
+        columns = {row[1] for row in connection.execute(
+            "PRAGMA table_info(proposal_events)"
+        )}
     assert "actor" in columns
     store.review_observation(
         1,
