@@ -59,6 +59,19 @@ class SQLiteStore:
                 CREATE INDEX IF NOT EXISTS idx_observations_category
                 ON observations(category);
 
+                CREATE TABLE IF NOT EXISTS observation_events (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    observation_id INTEGER NOT NULL,
+                    status TEXT NOT NULL,
+                    actor TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY(observation_id) REFERENCES observations(observation_id)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_observation_events_observation
+                ON observation_events(observation_id);
+
                 CREATE TABLE IF NOT EXISTS model_usage (
                     usage_id INTEGER PRIMARY KEY AUTOINCREMENT,
                     created_at TEXT NOT NULL,
@@ -119,6 +132,14 @@ class SQLiteStore:
             if "actor" not in columns:
                 connection.execute(
                     "ALTER TABLE proposal_events ADD COLUMN actor TEXT NOT NULL DEFAULT 'system'"
+                )
+            observation_columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(observations)")
+            }
+            if "status" not in observation_columns:
+                connection.execute(
+                    "ALTER TABLE observations ADD COLUMN status TEXT NOT NULL DEFAULT 'candidate'"
                 )
 
     def save_execution(self, task: Task, result: TaskResult) -> None:
@@ -385,6 +406,70 @@ class SQLiteStore:
                 ),
             )
             return int(cursor.lastrowid)
+
+    def get_observation(self, observation_id: int) -> dict[str, Any] | None:
+        """Return one observation by its database identifier."""
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM observations WHERE observation_id = ?",
+                (observation_id,),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def review_observation(
+        self,
+        observation_id: int,
+        *,
+        status: str,
+        actor: str,
+        reason: str,
+        created_at: str,
+    ) -> None:
+        """Record a one-way human review decision for a candidate observation."""
+        if status not in {"verified", "rejected"}:
+            raise ValueError("Observation review status must be verified or rejected.")
+        if not actor.strip():
+            raise ValueError("Observation reviewer cannot be blank.")
+        if not reason.strip():
+            raise ValueError("Observation review reason cannot be blank.")
+
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT category, status FROM observations WHERE observation_id = ?",
+                (observation_id,),
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"Unknown observation: {observation_id}")
+            if row["category"] != "failure_diagnosis":
+                raise ValueError("Only failure diagnosis observations can be reviewed here.")
+            if row["status"] != "candidate":
+                raise ValueError(
+                    f"Observation is not reviewable in status: {row['status']}."
+                )
+            connection.execute(
+                "UPDATE observations SET status = ? WHERE observation_id = ?",
+                (status, observation_id),
+            )
+            connection.execute(
+                """
+                INSERT INTO observation_events (
+                    observation_id, status, actor, reason, created_at
+                ) VALUES (?, ?, ?, ?, ?)
+                """,
+                (observation_id, status, actor.strip(), reason.strip(), created_at),
+            )
+
+    def list_observation_events(self, observation_id: int) -> list[dict[str, Any]]:
+        """Return the append-only review history for an observation."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT * FROM observation_events
+                WHERE observation_id = ? ORDER BY event_id ASC
+                """,
+                (observation_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def list_observations(
         self, *, category: str | None = None, limit: int = 100
