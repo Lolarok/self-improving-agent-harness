@@ -134,3 +134,47 @@ def test_cycle_persists_model_diagnosis_as_unverified_observation(tmp_path):
     assert metadata["task_ids"] == ["task-a", "task-b", "task-c"]
     assert store.get_model_usage_total() == diagnosis.estimated_cost_usd
     assert store.list_improvement_proposals() == []
+
+
+class MustNotRunProvider:
+    def generate(self, request, *, model_id):
+        raise AssertionError("A blocked over-budget request must not reach the provider.")
+
+
+def test_cycle_does_not_persist_diagnosis_when_budget_blocks_model_call(tmp_path):
+    store = SQLiteStore(tmp_path / "blocked-diagnosis.sqlite3")
+    registry = ModelRegistry()
+    registry.register(
+        ModelProfile(
+            name="paid-model",
+            provider="mock",
+            model_id="mock-v1",
+            input_cost_per_million=1,
+            output_cost_per_million=2,
+        ),
+        MustNotRunProvider(),
+    )
+    gateway = ModelGateway(
+        registry,
+        usage_store=store,
+        max_cost_per_call_usd=0,
+    )
+    cycle = ImprovementCycle(store)
+    pattern = FailurePattern(
+        workflow="research",
+        error_type="TimeoutError",
+        occurrence_count=2,
+        task_ids=["task-a", "task-b"],
+    )
+
+    try:
+        cycle.diagnose_failure_pattern(
+            pattern, ModelFailureDiagnostician(gateway)
+        )
+    except ValueError as exc:
+        assert "max_cost_per_call_usd" in str(exc)
+    else:
+        raise AssertionError("An over-budget diagnostic request must be blocked.")
+
+    assert store.list_observations(category="failure_diagnosis") == []
+    assert store.get_model_usage_total() == 0
