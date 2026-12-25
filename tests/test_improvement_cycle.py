@@ -1,6 +1,10 @@
+import json
+
+from agent_harness.diagnostics import ModelFailureDiagnostician
 from agent_harness.evaluation import RegressionReport
-from agent_harness.failure_analysis import FailureAnalyzer
+from agent_harness.failure_analysis import FailureAnalyzer, FailurePattern
 from agent_harness.improvement_cycle import ImprovementCycle
+from agent_harness.llm import ModelGateway, ModelProfile, ModelRegistry, ModelResponse
 from agent_harness.models import Task, TaskResult
 from agent_harness.storage import SQLiteStore
 
@@ -81,3 +85,52 @@ def test_cycle_rejects_failed_regression_gate_and_unknown_proposal(tmp_path):
     assert decision.approved is False
     event = store.list_proposal_events(proposal.proposal_id)[0]
     assert event["actor"] == "reviewer"
+
+
+class CycleDiagnosticProvider:
+    def generate(self, request, *, model_id):
+        return ModelResponse(
+            content="Hypothesis: intermittent upstream timeout. Add a timeout regression test.",
+            input_tokens=100,
+            output_tokens=25,
+            provider_request_id="cycle-diagnosis-1",
+        )
+
+
+def test_cycle_persists_model_diagnosis_as_unverified_observation(tmp_path):
+    store = SQLiteStore(tmp_path / "diagnosis-cycle.sqlite3")
+    registry = ModelRegistry()
+    registry.register(
+        ModelProfile(
+            name="diagnostic",
+            provider="mock",
+            model_id="mock-v1",
+            input_cost_per_million=1,
+            output_cost_per_million=2,
+        ),
+        CycleDiagnosticProvider(),
+    )
+    diagnostician = ModelFailureDiagnostician(
+        ModelGateway(registry, usage_store=store)
+    )
+    cycle = ImprovementCycle(store)
+    pattern = FailurePattern(
+        workflow="research",
+        error_type="TimeoutError",
+        occurrence_count=3,
+        task_ids=["task-a", "task-b", "task-c"],
+    )
+
+    diagnosis = cycle.diagnose_failure_pattern(pattern, diagnostician)
+
+    observations = store.list_observations(category="failure_diagnosis")
+    assert len(observations) == 1
+    observation = observations[0]
+    metadata = json.loads(observation["metadata_json"])
+    assert observation["content"] == diagnosis.analysis
+    assert observation["confidence"] == 0.25
+    assert metadata["verified"] is False
+    assert metadata["diagnosis"]["estimated_cost_usd"] == diagnosis.estimated_cost_usd
+    assert metadata["task_ids"] == ["task-a", "task-b", "task-c"]
+    assert store.get_model_usage_total() == diagnosis.estimated_cost_usd
+    assert store.list_improvement_proposals() == []
