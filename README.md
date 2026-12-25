@@ -34,7 +34,8 @@ The project is being built in deliberate stages. The first milestones establish 
 - [x] Milestone 5 hardening: optional OpenAI adapter, SQLite model usage ledger, and per-call/cumulative budget preflight
 - [x] Milestone 6 foundation: advisory model-assisted failure diagnosis with no automatic production changes
 - [x] Milestone 6 integration: persist model diagnoses as explicitly unverified observations inside the improvement lifecycle
-- [ ] Next: stronger budget coordination, richer diagnostic evaluation, and dashboard
+- [x] Milestone 6 review gate: human verification/rejection with append-only reviewer audit events and backward-compatible SQLite migration
+- [ ] Next: turn verified knowledge into reusable methods and testable improvement proposals; harden shared budget coordination; dashboard
 
 ## Getting started
 
@@ -101,6 +102,8 @@ The regression gate requires identical case IDs and unchanged case definitions (
 
 The `ImprovementCycle.diagnose_failure_pattern(...)` method connects this optional diagnosis to the existing lifecycle. It persists the text as a low-confidence `failure_diagnosis` observation, alongside model/cost metadata and bounded task IDs. This is a candidate observation, not a trusted method or an approved change. It does not create or approve a proposal, and the feature remains opt-in.
 
+The `ImprovementCycle.review_failure_diagnosis(...)` method adds a separate human review step. A named reviewer must provide a reason and choose `verified` or `rejected`. The original model output remains marked unverified; the observation's review status is tracked separately. Decisions are append-only audit events, and each candidate can be reviewed only once. Existing SQLite databases are migrated automatically with a default `candidate` status.
+
 ```python
 from agent_harness.failure_analysis import FailurePattern
 from agent_harness.improvement_cycle import ImprovementCycle
@@ -125,7 +128,7 @@ print(diagnosis.verified)  # False: a human must verify any proposed lesson.
 ```
 
 ## Current status\n
-The repository includes a provider-independent task runner, workflow registry, specialist-agent registry, explicit tool allowlist, and agent runtime with per-tool execution records and optional model-gateway access. It also includes SQLite execution history and candidate observations, a versioned method library, deterministic evaluation suites with definition fingerprints, a baseline regression gate, persisted evaluation reports, recurring failure-pattern analysis with duplicate-proposal prevention, SQLite foreign-key enforcement, persisted improvement proposals, and an append-only decision history with enforced state transitions and reviewer attribution. The ImprovementCycle service connects failure scans to regression-gated, auditable human review. Proposals remain suggestions until regression checks pass and a human explicitly approves them. GitHub Actions runs the test suite and lint checks on pushes and pull requests.
+The repository includes a provider-independent task runner, workflow registry, specialist-agent registry, explicit tool allowlist, and agent runtime with per-tool execution records and optional model-gateway access. It also includes SQLite execution history and candidate observations, a versioned method library, deterministic evaluation suites with definition fingerprints, a baseline regression gate, persisted evaluation reports, recurring failure-pattern analysis with duplicate-proposal prevention, SQLite foreign-key enforcement, persisted improvement proposals, and an append-only decision history with enforced state transitions and reviewer attribution. The ImprovementCycle service connects failure scans to regression-gated, auditable human review, and candidate failure diagnoses to a separate human verification/rejection gate with reviewer-attributed audit events. Proposals remain suggestions until regression checks pass and a human explicitly approves them. GitHub Actions runs the test suite and lint checks on pushes and pull requests.
 
 This is an early foundation, not yet a production-ready autonomous agent. Model providers, external tools, persistent task execution, and the dashboard will be introduced in later milestones with tests around each capability.
 
